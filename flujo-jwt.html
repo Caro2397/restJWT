@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flujo JWT paso a paso</title>
+<meta name="claude:search" content="Diagrama interactivo en español que explica cómo funciona JWT en Spring Security. Se elige un caso (login correcto, contraseña mala, token válido, sin token, alterado o caducado) y se avanza paso a paso mientras se iluminan el diagrama y las líneas de código Java anotadas. Tutorial visual, fondo azul hielo con acento rosa.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#dff1f7);--box:light-dark(#fff,#0d3445);--hot:light-dark(#d00f5c,#ff5c9a);--on:light-dark(#fff,#06222e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif}
+header,main{max-width:1320px;margin:auto;padding:24px max(16px,3vw)}
+header{padding-bottom:0}
+h1,h2{font-family:"Space Grotesk",system-ui,sans-serif;line-height:1.1;margin:0}
+h1{font-size:clamp(32px,4vw,44px)}h2{font-size:24px}
+p{margin:8px 0;max-width:68ch}
+main{display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
+@media(min-width:1000px){main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+button{font:600 16px Inter,system-ui,sans-serif;min-height:44px;padding:8px 14px;border:2px solid var(--ink);border-radius:6px;background:none;color:inherit;cursor:pointer}
+button[aria-pressed=true],#sig{background:var(--ink);color:var(--bg)}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,pre:focus-visible,.scroll:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+#casos,#mandos{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#casos{margin-top:16px}#mandos{margin:12px 0 20px}
+.scroll{overflow-x:auto}
+svg{display:block;width:100%;min-width:560px;height:auto}
+svg text{fill:var(--ink);font:600 17px Inter,system-ui,sans-serif;text-anchor:middle}
+svg .sub{font-weight:400;font-size:15px}
+svg rect{fill:var(--box);stroke:var(--ink);stroke-width:2}
+svg path{fill:none;stroke:var(--ink);stroke-width:2;opacity:.35}
+svg .firma{stroke-dasharray:6 6}
+svg .on rect{fill:var(--hot);stroke:var(--hot)}svg .on text{fill:var(--on)}
+svg path.on{stroke:var(--hot);stroke-width:5;opacity:1}
+svg #rotulo{fill:var(--hot)}
+pre{margin:0;overflow:auto;font:14px/1.6 ui-monospace,Menlo,Consolas,monospace;background:#06222e;color:#dff1f7;border-radius:6px;padding:14px 0}
+:root[data-theme=dark] pre{background:#031720}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) pre{background:#031720}}
+#viaja{padding:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+#codigo{max-height:78vh;position:relative}
+#codigo div{width:max-content;min-width:100%;padding:0 14px;opacity:.6}
+#codigo .hl{background:#ff2e7e40;opacity:1}
+#codigo .nota{width:auto;opacity:1;background:#ffd6e6;color:#06222e;font:15px/1.45 Inter,system-ui,sans-serif;white-space:normal;padding:8px 14px;position:sticky;left:0;max-width:100%}
+.archivo{font-weight:600;margin:0 0 8px}
+</style></head><body>
+<header>
+<h1>Cómo viaja un token JWT</h1>
+<p>Elige un caso y avanza con los botones o con las flechas ← → del teclado. En cada paso se ilumina quién trabaja y qué líneas de código se usan.</p>
+<div id="casos" role="group" aria-label="Casos"></div>
+</header>
+<main>
+<section aria-label="Diagrama">
+<div class="scroll" id="marco" tabindex="0" role="region" aria-label="Diagrama, se puede desplazar">
+<svg viewBox="0 0 860 420" role="img" aria-label="El cliente habla con las reglas de seguridad, que dejan pasar a LoginController para crear el token, o piden al verificador que lo revise antes de llegar a GreetingController. Creador y verificador usan la misma clave.">
+<defs><marker id="punta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:context-stroke;stroke:none;opacity:1"/></marker></defs>
+<g id="lineas"></g><g id="cajas"></g><text id="rotulo"></text>
+</svg></div>
+<div id="mandos"><button id="ant">Anterior</button><button id="sig">Siguiente</button><span id="cuenta"></span></div>
+<div aria-live="polite"><h2 id="titulo"></h2><p id="texto"></p></div>
+<p class="archivo">Lo que viaja o se usa en este paso</p>
+<pre id="viaja"></pre>
+</section>
+<section aria-label="Código">
+<p class="archivo" id="archivo"></p>
+<pre id="codigo" tabindex="0"></pre>
+</section>
+</main>
+<script>{
+const $=i=>document.getElementById(i), esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+// id: [x, y, nombre, detalle]
+const cajas={
+ cliente:[20,165,'Cliente','curl o Postman'], reglas:[240,165,'reglas','Seguridad'],
+ login:[480,30,'iniciarSesion','LoginController'], creador:[690,30,'creador','firma el token'],
+ saludo:[480,165,'greeting','GreetingController'], verificador:[240,330,'verificador','revisa el token'],
+ clave:[690,330,'clave','solo del servidor']};
+// id: [trazo, x e y del rotulo, alineacion]
+const lineas={
+ pide:['M170 190H240',205,150,'middle'], responde:['M240 222H170',205,268,'middle'],
+ aLogin:['M390 180H425V50H480',415,40,'end'], deLogin:['M480 80H450V197H390',412,120,'end'],
+ aCreador:['M630 50H690',660,20,'middle'], deCreador:['M690 80H630',660,124,'middle'],
+ aSaludo:['M390 215H480',435,268,'middle'], deSaludo:['M480 235H390',435,268,'middle'],
+ aVerif:['M295 245V330',285,294,'end'], deVerif:['M335 330V245',345,294,'start'],
+ claveCreador:['M765 330V100',0,0,'middle'], claveVerif:['M690 365H390',0,0,'middle']};
+$('lineas').innerHTML=Object.entries(lineas).map(([k,[d]])=>`<path id="l-${k}" d="${d}" ${k.startsWith('clave')?'class="firma"':'marker-end="url(#punta)"'}/>`).join('');
+$('cajas').innerHTML=Object.entries(cajas).map(([k,[x,y,n,s]])=>`<g id="c-${k}"><rect x="${x}" y="${y}" width="150" height="${y==30||y==330?70:80}" rx="6"/><text x="${x+75}" y="${y+32}">${n}</text><text class="sub" x="${x+75}" y="${y+55}">${s}</text></g>`).join('');
+
+// El texto tras § es la etiqueta de la linea; no se muestra
+const codigo={
+'Seguridad.java':`@Configuration
+public class Seguridad {
+
+    SecretKey clave = new SecretKeySpec(§clave
+        "mi-clave-secreta-de-al-menos-32-letras".getBytes(),§clave
+        "HmacSHA256");§clave
+
+    @Bean
+    SecurityFilterChain reglas(HttpSecurity http) throws Exception {
+        return http
+            .csrf(csrf -> csrf.disable())§csrf
+            .authorizeHttpRequests(rutas -> rutas
+                .requestMatchers("/login").permitAll()§libre
+                .anyRequest().authenticated())§resto
+            .oauth2ResourceServer(servidor ->§jwt
+                servidor.jwt(Customizer.withDefaults()))§jwt
+            .build();
+    }
+
+    @Bean
+    JwtEncoder creador() {§creador
+        return NimbusJwtEncoder.withSecretKey(clave).build();§creador
+    }
+
+    @Bean
+    JwtDecoder verificador() {§verif
+        return NimbusJwtDecoder.withSecretKey(clave).build();§verif
+    }
+}`,
+'LoginController.java':`@RestController
+public class LoginController {
+
+    private final JwtEncoder creador;
+
+    public LoginController(JwtEncoder creador) {
+        this.creador = creador;
+    }
+
+    @PostMapping("/login")§ruta
+    public ResponseEntity<String> iniciarSesion(§params
+            @RequestParam String usuario,§params
+            @RequestParam String contrasena) {§params
+
+        if (!usuario.equals("admin")§si
+                || !contrasena.equals("admin")) {§si
+            return ResponseEntity.status(401)§mal
+                .body("Usuario o contrasena incorrectos");§mal
+        }
+
+        JwtClaimsSet datos = JwtClaimsSet.builder()§datos
+            .subject(usuario)§sub
+            .expiresAt(Instant.now().plusSeconds(3600))§exp
+            .build();
+
+        String token = creador§firma
+            .encode(JwtEncoderParameters.from(datos))§firma
+            .getTokenValue();§firma
+
+        return ResponseEntity.ok(token);§ok
+    }
+}`,
+'GreetingController.java':`@RestController
+public class GreetingController {
+
+    private static final String template = "Hello, %s!";
+
+    @GetMapping("/greeting")§ruta
+    public Greeting greeting(§ruta
+            @RequestParam(defaultValue = "World") String name) {§nombre
+        return new Greeting(1, template.formatted(name));§ok
+    }
+}`};
+const S='Seguridad.java',L='LoginController.java',G='GreetingController.java';
+const T='eyJhbGciOi... . eyJzdWIiOi... . s0irwQD7...';
+const conToken='GET /greeting\nAuthorization: Bearer ';
+// paso: [caja, linea, rotulo, titulo, texto, lo que viaja, archivo, {etiqueta: nota}]
+const entra=clave=>['reglas','pide','POST /login','Llega la solicitud de login','Spring Security la recibe antes que tu controlador. Como la ruta es /login, no pide token.','POST /login\nContent-Type: application/x-www-form-urlencoded\n\nusuario=admin&contrasena='+clave,S,{csrf:'Sin esto, el POST se rechazaría: CSRF protege páginas que usan cookies, y aquí no hay.',libre:'/login es libre: todavía no puedes tener un token.'}];
+const revisa=(que,tok)=>['reglas','pide','GET + token','Llega la solicitud con token','/greeting no es libre, así que Spring busca un token en el encabezado Authorization.',conToken+tok+que,S,{resto:'Toda ruta que no sea /login exige estar identificado.',jwt:'La forma de identificarse es un JWT.'}];
+const no401=(t,x)=>['cliente','responde','401','Respuesta 401: no pasas',x,'HTTP/1.1 401',S,{resto:t}];
+const casos={
+'Login correcto':[
+ entra('admin'),
+ ['login','aLogin','usuario, contrasena','Se comparan los datos','Spring toma los dos campos del formulario y llama a iniciarSesion.','usuario = "admin"\ncontrasena = "admin"',L,{ruta:'Este método atiende POST /login.',params:'Cada @RequestParam toma un campo del formulario.',si:'Los dos coinciden, así que no entra en este if y sigue.'}],
+ ['login','','','Se preparan los datos del token','Son datos legibles, no van cifrados: nunca pongas aquí una contraseña.','{\n  "sub": "admin",\n  "exp": 1798008897\n}',L,{datos:'Empieza a armar los datos.',sub:'sub: de quién es el token.',exp:'exp: caduca dentro de 3600 segundos, o sea, 1 hora.'}],
+ ['creador','aCreador','datos','Se piden la firma y el token','Tu método entrega los datos al creador.','cabecera . datos . (falta la firma)',L,{firma:'encode() firma los datos y getTokenValue() da el texto final.'}],
+ ['creador','claveCreador','','El creador firma con la clave','La firma se calcula con la cabecera, los datos y la clave. Quien no tenga la clave no puede hacer una firma válida.','firma = HMAC-SHA256(cabecera + "." + datos, clave)',S,{clave:'Solo la conoce el servidor. En un proyecto real va fuera del código.',creador:'Crea el objeto que firma, usando esa clave.'}],
+ ['login','deCreador','token','El token está listo','El servidor no lo guarda: solo lo devuelve.',T,L,{ok:'Responde 200 con el token como texto.'}],
+ ['cliente','responde','200 + token','Recibes el token','Guárdalo: lo mandarás en cada solicitud siguiente. Sigue con el caso «Token válido».','HTTP/1.1 200\n\n'+T,L,{ok:'Esto es lo que recibes.'}]],
+'Contraseña mala':[
+ entra('mala'),
+ ['login','aLogin','usuario, contrasena','Se comparan los datos','La contraseña no coincide.','usuario = "admin"\ncontrasena = "mala"',L,{params:'Cada @RequestParam toma un campo del formulario.',si:'"mala" no es "admin": la condición se cumple y entra en el if.'}],
+ ['cliente','responde','401','Respuesta 401, sin token','El método termina en ese return. El creador nunca llega a trabajar.','HTTP/1.1 401\n\nUsuario o contrasena incorrectos',L,{mal:'Aquí responde tu código, no Spring Security.'}]],
+'Token válido':[
+ revisa('',T),
+ ['verificador','aVerif','token','El verificador revisa el token','Vuelve a calcular la firma con la misma clave y la compara con la que trae el token. También mira si ya caducó.','firma recibida == firma calculada   sí\nexp todavía no ha pasado            sí',S,{clave:'La misma clave con la que se firmó.',verif:'Tú no lo llamas: Spring lo usa solo en cada solicitud con token.'}],
+ ['reglas','deVerif','es admin','El token es válido','Spring ya sabe quién eres y la regla se cumple. No consultó ninguna sesión ni base de datos.','usuario identificado: admin',S,{resto:'authenticated() se cumple: puedes pasar.'}],
+ ['saludo','aSaludo','pasa','Se ejecuta tu controlador','GreetingController no sabe nada de tokens. La seguridad ya quedó resuelta antes.','name = "World"',G,{ruta:'Este método atiende GET /greeting.',nombre:'Si no mandas name, vale "World".',ok:'Crea el saludo, que Spring convierte a JSON.'}],
+ ['cliente','responde','200 + saludo','Recibes el saludo','El mismo token sirve hasta que caduque.','HTTP/1.1 200\n\n{"id":1,"content":"Hello, World!"}',G,{ok:'Esto es lo que recibes.'}]],
+'Sin token':[
+ ['reglas','pide','GET sin token','Llega sin token','No hay encabezado Authorization, así que Spring no sabe quién eres. No hay nada que verificar.','GET /greeting',S,{resto:'Exige estar identificado, y no lo estás.'}],
+ no401('Esta regla no se cumple, y Spring responde por ti.','GreetingController nunca se ejecuta.')],
+'Token alterado':[
+ revisa('\n\n(alguien cambió "admin" por "jefe" en los datos)','eyJhbGciOi... . DATOS-CAMBIADOS . s0irwQD7...'),
+ ['verificador','aVerif','token','La firma no coincide','Al cambiar los datos cambia la firma que les corresponde. Sin la clave no se puede calcular la nueva.','firma recibida == firma calculada   no',S,{clave:'Es lo que le falta a quien alteró el token.',verif:'Calcula la firma, ve que es distinta y rechaza el token.'}],
+ no401('Sin un token válido no se llega a cumplir esta regla.','El token se rechaza y GreetingController nunca se ejecuta.')],
+'Token caducado':[
+ revisa('\n\n(se creó hace 2 horas)',T),
+ ['verificador','aVerif','token','La firma está bien, pero caducó','El verificador compara exp con la hora actual. Spring da un margen de 60 segundos por si los relojes no van iguales.','firma recibida == firma calculada   sí\nexp todavía no ha pasado            no',S,{verif:'También revisa la caducidad, sin que escribas nada más.'}],
+ no401('Sin un token válido no se llega a cumplir esta regla.','Hay que volver a hacer login para conseguir otro token.')]};
+
+let caso=Object.keys(casos)[0],n=0;
+$('casos').innerHTML=Object.keys(casos).map(c=>`<button data-c="${c}">${c}</button>`).join('');
+function pinta(){
+ const pasos=casos[caso],[caja,linea,rotulo,titulo,texto,viaja,archivo,notas]=pasos[n];
+ document.querySelectorAll('svg .on').forEach(e=>e.classList.remove('on'));
+ $('c-'+caja).classList.add('on');
+ if(linea)$('l-'+linea).classList.add('on');
+ if(notas.clave){$('c-clave').classList.add('on');if(caja=='verificador')$('l-claveVerif').classList.add('on')}
+ const r=$('rotulo');r.textContent=rotulo;
+ if(linea){const [,x,y,a]=lineas[linea];r.setAttribute('x',x);r.setAttribute('y',y);r.style.textAnchor=a}
+ $('titulo').textContent=titulo;$('texto').textContent=texto;$('viaja').textContent=viaja;$('archivo').textContent=archivo;
+ $('cuenta').textContent=`Paso ${n+1} de ${pasos.length}`;
+ $('ant').disabled=n==0;$('sig').disabled=n==pasos.length-1;
+ document.querySelectorAll('#casos button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c==caso));
+ const ls=codigo[archivo].split('\n').map(l=>l.split('§'));
+ $('codigo').innerHTML=ls.map(([l,t],i)=>{const on=t&&notas[t];
+  return `<div${on?' class="hl"':''}>${esc(l)||' '}</div>`+(on&&ls[i+1]?.[1]!=t?`<div class="nota">${esc(notas[t])}</div>`:'')}).join('');
+ const c=$('codigo'),h=c.querySelector('.hl');c.scrollTop=h?h.offsetTop-50:0;c.scrollLeft=0;
+ const m=$('marco');m.scrollLeft=(cajas[caja][0]+75)/860*m.scrollWidth-m.clientWidth/2;
+}
+const mueve=d=>{const k=n+d;if(k>=0&&k<casos[caso].length){n=k;pinta()}};
+$('casos').onclick=e=>{const c=e.target.dataset.c;if(c){caso=c;n=0;pinta()}};
+$('ant').onclick=()=>mueve(-1);$('sig').onclick=()=>mueve(1);
+addEventListener('keydown',e=>{if(e.target.closest?.('pre,.scroll'))return;if(e.key=='ArrowRight')mueve(1);if(e.key=='ArrowLeft')mueve(-1)});
+pinta();
+}</script></body></html>
